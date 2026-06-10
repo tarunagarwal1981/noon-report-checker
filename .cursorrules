@@ -1,0 +1,23 @@
+# Project rules for the Noon Report Sanity-Checker
+
+## Non-negotiable architecture
+- The LLM NEVER does arithmetic. Deterministic validators (validators.py) are
+  the single source of truth for any numeric or cross-field check. The model
+  only (a) parses free text into structured fields and (b) adds plausibility
+  judgments the rules can't make.
+- LLM access ONLY via the OpenAI client + env vars (HF router or local Ollama).
+  Never hardcode a provider, never add a different cloud SDK, never silently
+  insert a cloud LLM call. Config lives in .env / environment.
+- The app must degrade gracefully with no model available: the offline regex
+  fallback parser (_naive_parse in app.py) must keep working.
+
+## Domain
+- I (the user) am the maritime domain expert. Do NOT invent maritime constants,
+  SFOC bands, propeller pitch, or vessel-specific ranges. Ask me, or leave a
+  clearly-marked TODO. Tune real ranges in schema.py only with my input.
+
+## Style
+- Keep the two-layer split explicit and legible — it's the core story.
+- Findings taxonomy is fixed: severity CRITICAL|ERROR|WARNING,
+  category MISSING_DATA|OUT_OF_RANGE|INCONSISTENT_DATA (+ PLAUSIBILITY from LLM).
+- Add a test for every new deterministic check (tests/test_validators.py).

@@ -1,0 +1,6 @@
+gradio>=4.44.0,<5
+huggingface_hub>=0.24,<1.0
+openai>=1.40.0
+pandas>=2.0.0
+python-dotenv>=1.0.0
+pytest>=8.0.0
