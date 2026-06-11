@@ -7,7 +7,7 @@ sdk: gradio
 sdk_version: 4.44.1
 app_file: app.py
 pinned: false
-short_description: Flags errors in a ship's daily noon report with a small model
+short_description: Flag errors in a ship's noon report with a small model
 ---
 
 # ⚓ Noon Report Sanity-Checker
