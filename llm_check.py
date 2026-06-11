@@ -49,7 +49,7 @@ def llm_available() -> bool:
     """
     if "localhost" in BASE_URL or "127.0.0.1" in BASE_URL:
         return True
-    return bool(API_KEY)
+    return bool(API_KEY) and "xxxx" not in API_KEY
 
 
 PARSE_SYS = """You extract structured data from a ship's noon report.

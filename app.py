@@ -29,14 +29,23 @@ def analyse(raw_text, use_llm_parse):
         return pd.DataFrame(columns=["Severity", "Category", "Field", "Detail"]), "{}"
 
     # 1. parse
-    if use_llm_parse:
-        report = llm_check.parse_report(raw_text)
+    rows = []
+    if use_llm_parse and llm_check.llm_available():
+        try:
+            report = llm_check.parse_report(raw_text)
+        except Exception as exc:
+            report = _naive_parse(raw_text)
+            rows.append([
+                "WARNING", "MISSING_DATA", "LLM parse",
+                f"LLM unavailable ({type(exc).__name__}); used offline regex fallback. "
+                "Check LLM_API_KEY in .env and restart the app after editing.",
+            ])
     else:
-        report = _naive_parse(raw_text)  # fallback if LLM offline
+        report = _naive_parse(raw_text)
 
     # 2. deterministic checks
     findings = [f for f in run_all(report)]
-    rows = [f.as_row() for f in findings]
+    rows.extend(f.as_row() for f in findings)
 
     # 3. LLM plausibility layer (best-effort; skip silently if endpoint down)
     try:
