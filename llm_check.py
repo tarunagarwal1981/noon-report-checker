@@ -55,9 +55,15 @@ def llm_available() -> bool:
 PARSE_SYS = """You extract structured data from a ship's noon report.
 Return ONLY a JSON object, no prose, no markdown fences.
 Use these keys when present (omit if absent):
-report_date, steaming_hours, distance_run, avg_speed, rpm_avg, slip_pct,
-me_fo_cons, ae_fo_cons, fo_rob, fo_rob_prev, fo_bunkered, do_rob,
-draft_fwd, draft_aft, wind_force, sea_state.
+vessel_name, report_date, position, course_deg,
+steaming_hours, distance_run, avg_speed, rpm_avg, slip_pct,
+me_power_kw, me_load_pct,
+me_fo_cons, ae_fo_cons, boiler_fo_cons, cyl_oil_cons,
+fo_rob, fo_rob_prev, fo_bunkered, do_rob, fw_rob, fw_produced,
+draft_fwd, draft_aft,
+wind_force, sea_state, swell_m, air_temp, sea_temp.
+Notes: wind_force is the Beaufort number, sea_state the Douglas number.
+vessel_name and position stay as strings; everything else numeric.
 All numeric values as numbers, not strings. Do not invent values."""
 
 

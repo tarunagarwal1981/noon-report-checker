@@ -22,20 +22,39 @@ class FieldSpec:
 
 # Core noon report fields. Extend as needed.
 FIELDS: list[FieldSpec] = [
+    # Identity / position
+    FieldSpec("vessel_name",      "Vessel name",            "text",  False),
     FieldSpec("report_date",      "Report date",            "date",  True),
+    FieldSpec("position",         "Position",               "text",  False),
+    FieldSpec("course_deg",       "Course",                 "T",     False, 0,    360),
+    # Voyage / speed
     FieldSpec("steaming_hours",   "Steaming hours",         "h",     True,  0,    24),
     FieldSpec("distance_run",     "Distance run (obs.)",    "nm",    True,  0,    900),
     FieldSpec("avg_speed",        "Average speed",          "kn",    True,  0,    30),
     FieldSpec("rpm_avg",          "Average RPM",            "rpm",   False, 0,    120),
     FieldSpec("slip_pct",         "Slip",                   "%",     False, -15,  40),
+    # Main engine
+    FieldSpec("me_power_kw",      "ME power",               "kW",    False, 0,    20000),
+    FieldSpec("me_load_pct",      "ME load",                "%",     False, 0,    110),
+    # Consumption
     FieldSpec("me_fo_cons",       "ME FO consumption",      "mt",    True,  0,    250),
     FieldSpec("ae_fo_cons",       "AE FO consumption",      "mt",    True,  0,    30),
+    FieldSpec("boiler_fo_cons",   "Boiler FO consumption",  "mt",    False, 0,    20),
+    FieldSpec("cyl_oil_cons",     "Cylinder oil cons",      "L",     False, 0,    600),
+    # Remaining on board
     FieldSpec("fo_rob",           "FO ROB",                 "mt",    True,  0,    6000),
     FieldSpec("do_rob",           "DO ROB",                 "mt",    True,  0,    1500),
+    FieldSpec("fw_rob",           "FW ROB",                 "mt",    False, 0,    1500),
+    FieldSpec("fw_produced",      "FW produced",            "mt",    False, 0,    120),
+    # Drafts
     FieldSpec("draft_fwd",        "Draft fwd",              "m",     False, 0,    25),
     FieldSpec("draft_aft",        "Draft aft",              "m",     False, 0,    25),
+    # Weather
     FieldSpec("wind_force",       "Wind force (Beaufort)",  "bf",    False, 0,    12),
     FieldSpec("sea_state",        "Sea state (Douglas)",    "ds",    False, 0,    9),
+    FieldSpec("swell_m",          "Swell height",           "m",     False, 0,    12),
+    FieldSpec("air_temp",         "Air temperature",        "C",     False, -40,  55),
+    FieldSpec("sea_temp",         "Sea temperature",        "C",     False, -5,   40),
 ]
 
 REQUIRED = [f.key for f in FIELDS if f.required]
