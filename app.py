@@ -1,28 +1,111 @@
 """Noon Report Sanity-Checker — Gradio app.
 
 Flow: paste raw report -> LLM parse -> deterministic rules -> LLM plausibility
-   -> severity-coloured findings table + parsed-field readback.
+   -> severity-coloured findings panel + parsed-field readback.
 
 Custom theme = the 'Off-Brand' badge. Runs fully local = 'Off the Grid'.
 """
 
+import html as _html
+import json
+import re
+
 import gradio as gr
-import pandas as pd
 
 from validators import run_all
-from sample_reports import RAW_SAMPLE_1, RAW_SAMPLE_2, RAW_SAMPLE_3
+from mapping import normalize_report
+from sample_reports import (RAW_SAMPLE_1, RAW_SAMPLE_2, RAW_SAMPLE_3,
+                            RAW_SAMPLE_4, RAW_SAMPLE_5, RAW_SAMPLE_6,
+                            RAW_SAMPLE_JSON)
 import llm_check
 
 SEV_COLOR = {"CRITICAL": "#b3001b", "ERROR": "#d97706", "WARNING": "#ca8a04"}
 
 
+def _render_findings(rows) -> str:
+    """Render findings as a self-contained HTML panel (no clipping, version-
+    independent). `rows` is a list of [severity, category, field, detail]."""
+    if rows is None:
+        return ('<div style="padding:14px 16px;color:#9aa0a6">'
+                'Paste a report and click <b>Check report</b>.</div>')
+    if not rows:
+        return ('<div style="padding:14px 16px;border-radius:8px;'
+                'background:#0f5132;color:#d1e7dd;font-weight:600">'
+                '✓ No issues found — every cross-check reconciles.</div>')
+
+    head = ('<tr style="text-align:left;border-bottom:1px solid #444">'
+            '<th style="padding:6px 10px">Severity</th>'
+            '<th style="padding:6px 10px">Category</th>'
+            '<th style="padding:6px 10px">Field</th>'
+            '<th style="padding:6px 10px">Detail</th></tr>')
+    body = ""
+    for sev, cat, field, detail in rows:
+        color = SEV_COLOR.get(str(sev), "#555")
+        body += (
+            '<tr style="border-bottom:1px solid #2a2a2a;vertical-align:top">'
+            f'<td style="padding:8px 10px"><span style="background:{color};'
+            'color:#fff;padding:2px 8px;border-radius:4px;font-weight:700;'
+            f'white-space:nowrap;font-size:12px">{_html.escape(str(sev))}</span></td>'
+            f'<td style="padding:8px 10px;white-space:nowrap;color:#bcd">'
+            f'{_html.escape(str(cat))}</td>'
+            f'<td style="padding:8px 10px;white-space:nowrap">'
+            f'{_html.escape(str(field))}</td>'
+            f'<td style="padding:8px 10px;line-height:1.45">'
+            f'{_html.escape(str(detail))}</td>'
+            '</tr>')
+    return (
+        '<div style="max-height:620px;overflow:auto;border:1px solid #333;'
+        'border-radius:8px">'
+        '<table style="width:100%;border-collapse:collapse;'
+        'font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px">'
+        f'<thead>{head}</thead><tbody>{body}</tbody></table></div>')
+
+
+def _maybe_json(text: str):
+    """Detect JSON-object input. Returns (report_dict, error_message).
+    If the text looks like JSON but won't parse, error_message explains why
+    instead of silently falling back to the free-text path."""
+    t = text.strip()
+    strict = t.startswith("{")               # user clearly intends JSON
+    if strict:
+        candidate = t
+    elif t.endswith("}") and "{" in t:       # JSON block pasted below some text
+        candidate = t[t.index("{"):]
+    else:
+        return None, None
+    cleaned = re.sub(r",(\s*[}\]])", r"\1", candidate)  # tolerate trailing commas
+    try:
+        obj = json.loads(cleaned)
+    except json.JSONDecodeError as e:
+        if strict:
+            return None, (f"Invalid JSON: {e.msg} (line {e.lineno}, column {e.colno}). "
+                          "Make sure the box contains ONLY the JSON object.")
+        return None, None                    # ambiguous -> fall back to text path
+    if not isinstance(obj, dict):
+        return (None, "JSON must be an object like {\"field\": value, ...}.") if strict \
+            else (None, None)
+    return obj, None
+
+
 def analyse(raw_text, use_llm_parse):
     if not raw_text or not raw_text.strip():
-        return pd.DataFrame(columns=["Severity", "Category", "Field", "Detail"]), "{}"
+        return _render_findings(None), "{}"
 
-    # 1. parse
+    # 1. parse — JSON input is used directly; otherwise LLM or regex.
     rows = []
-    if use_llm_parse and llm_check.llm_available():
+    json_report, json_err = _maybe_json(raw_text)
+    if json_err is not None:
+        return _render_findings([["ERROR", "INPUT", "JSON", json_err]]), "{}"
+    if json_report is not None:
+        # Unwrap nested exports and map source field names to our schema.
+        report = normalize_report(json_report)
+        if not report:
+            return _render_findings([[
+                "ERROR", "INPUT", "JSON",
+                "Parsed the JSON but found no recognisable noon-report fields. "
+                "Check the field names, or paste the report as free text instead.",
+            ]]), json.dumps(json_report, indent=2)
+    elif use_llm_parse and llm_check.llm_available():
         try:
             report = llm_check.parse_report(raw_text)
         except Exception as exc:
@@ -36,7 +119,7 @@ def analyse(raw_text, use_llm_parse):
         report = _naive_parse(raw_text)
 
     # 2. deterministic checks
-    findings = [f for f in run_all(report)]
+    findings = run_all(report)
     rows.extend(f.as_row() for f in findings)
 
     # 3. LLM plausibility layer (best-effort; skip silently if endpoint down)
@@ -49,9 +132,7 @@ def analyse(raw_text, use_llm_parse):
     except Exception:
         pass
 
-    df = pd.DataFrame(rows, columns=["Severity", "Category", "Field", "Detail"])
-    import json
-    return df, json.dumps(report, indent=2)
+    return _render_findings(rows), json.dumps(report, indent=2)
 
 
 def _naive_parse(text: str) -> dict:
@@ -100,12 +181,6 @@ def _naive_parse(text: str) -> dict:
     return out
 
 
-def style_severity(df: pd.DataFrame):
-    def color(val):
-        return f"color: white; background-color: {SEV_COLOR.get(val, '')}; font-weight: 600"
-    return df.style.applymap(color, subset=["Severity"])
-
-
 with gr.Blocks(theme=gr.themes.Base(
         primary_hue="cyan", secondary_hue="slate",
         font=[gr.themes.GoogleFont("IBM Plex Sans"), "sans-serif"]),
@@ -120,26 +195,36 @@ with gr.Blocks(theme=gr.themes.Base(
         with gr.Column(scale=1):
             gr.Markdown("**Load a sample report:**")
             with gr.Row():
-                s1 = gr.Button("Sample 1 · clean day", size="sm")
-                s2 = gr.Button("Sample 2 · fuel error", size="sm")
-                s3 = gr.Button("Sample 3 · messy text", size="sm")
-            inp = gr.Textbox(label="Raw noon report", lines=16, value=RAW_SAMPLE_1)
-            use_llm = gr.Checkbox(value=True, label="Use LLM to parse "
-                                  "(uncheck for offline regex fallback)")
+                s1 = gr.Button("1 · clean day", size="sm")
+                s2 = gr.Button("2 · fuel error", size="sm")
+                s3 = gr.Button("3 · speed mismatch", size="sm")
+            with gr.Row():
+                s4 = gr.Button("4 · out of range", size="sm")
+                s5 = gr.Button("5 · heavy weather", size="sm")
+                s6 = gr.Button("6 · messy + error", size="sm")
+            with gr.Row():
+                sj = gr.Button("7 · JSON input", size="sm")
+            inp = gr.Textbox(label="Raw noon report — paste free text or a JSON object",
+                             lines=16, value=RAW_SAMPLE_1)
+            use_llm = gr.Checkbox(value=True, label="Use LLM to parse free text "
+                                  "(ignored when input is JSON; uncheck for offline regex)")
             btn = gr.Button("Check report", variant="primary")
         with gr.Column(scale=1):
-            out_df = gr.Dataframe(label="Findings",
-                                  headers=["Severity", "Category", "Field", "Detail"],
-                                  wrap=True)
+            gr.Markdown("**Findings**")
+            out_findings = gr.HTML(_render_findings(None))
             parsed = gr.Code(label="Parsed fields", language="json")
 
-    # Sample buttons load text into the box. Sample 3 is shorthand, so it also
+    # Sample buttons load text into the box. Sample 6 is shorthand, so it also
     # switches the LLM parse on (the regex fallback can't read it).
     s1.click(lambda: RAW_SAMPLE_1, outputs=inp)
     s2.click(lambda: RAW_SAMPLE_2, outputs=inp)
-    s3.click(lambda: (RAW_SAMPLE_3, True), outputs=[inp, use_llm])
+    s3.click(lambda: RAW_SAMPLE_3, outputs=inp)
+    s4.click(lambda: RAW_SAMPLE_4, outputs=inp)
+    s5.click(lambda: RAW_SAMPLE_5, outputs=inp)
+    s6.click(lambda: (RAW_SAMPLE_6, True), outputs=[inp, use_llm])
+    sj.click(lambda: RAW_SAMPLE_JSON, outputs=inp)
 
-    btn.click(analyse, [inp, use_llm], [out_df, parsed])
+    btn.click(analyse, [inp, use_llm], [out_findings, parsed])
 
 if __name__ == "__main__":
     demo.launch()
